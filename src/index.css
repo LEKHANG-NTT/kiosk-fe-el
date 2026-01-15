@@ -1,0 +1,11 @@
+@import 'antd/dist/reset.css';
+
+/* Tùy chỉnh màu nền cho đồng nhất với Dark Mode của Antd */
+body {
+  margin: 0;
+  background-color: #000;
+}
+
+#root {
+  height: 100vh;
+}
