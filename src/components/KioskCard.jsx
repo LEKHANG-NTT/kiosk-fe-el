@@ -1,57 +1,122 @@
-import { Camera, Power, Cpu, Clock } from 'lucide-react';
+import React from 'react';
+import { Card, Button, Badge, Space, Typography, Tooltip } from 'antd';
+import { 
+  CameraOutlined, 
+  PoweroffOutlined, 
+  DesktopOutlined, 
+  ClockCircleOutlined,
+  DotChartOutlined 
+} from '@ant-design/icons';
+
+const { Text, Title } = Typography;
 
 const KioskCard = ({ kiosk, onCommand }) => {
   const isOnline = kiosk.status === 'online';
 
   return (
-    <div className="bg-[#1c2030] rounded-2xl border border-gray-800 overflow-hidden hover:border-blue-500/50 transition-all">
-      {/* Màn hình Preview */}
-      <div className="relative aspect-video bg-black group">
-        {kiosk.lastScreenshot ? (
-          <img src={kiosk.lastScreenshot} className="w-full h-full object-contain" alt="Kiosk display" />
-        ) : (
-          <div className="flex flex-col items-center justify-center h-full text-gray-600 italic text-xs">
-            <Camera size={40} className="mb-2 opacity-10" />
-            Không có hình ảnh
+    <Card
+      hoverable
+      style={{ 
+        borderRadius: '24px', 
+        overflow: 'hidden', 
+        border: '1px solid #f0f0f0',
+        boxShadow: '0 4px 12px rgba(0,0,0,0.05)' 
+      }}
+      bodyStyle={{ padding: '20px' }}
+      cover={
+        <div style={{ position: 'relative', aspectRatio: '16/9', background: '#f5f5f5', overflow: 'hidden' }}>
+          {kiosk.lastScreenshot ? (
+            <img
+              alt="kiosk-display"
+              src={kiosk.lastScreenshot}
+              style={{ width: '100%', hieght: '100%', objectFit: 'cover' }}
+            />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#bfbfbf' }}>
+              <CameraOutlined style={{ fontSize: '32px', marginBottom: '8px', opacity: 0.3 }} />
+              <Text type="secondary" style={{ fontSize: '10px', fontWeight: 'bold' }}>NO SIGNAL</Text>
+            </div>
+          )}
+          
+          {/* Status Tag */}
+          <div style={{ position: 'absolute', top: '12px', left: '12px' }}>
+            <Badge 
+              status={isOnline ? 'processing' : 'default'} 
+              text={
+                <span style={{ 
+                  color: '#fff', 
+                  fontSize: '10px', 
+                  fontWeight: 'bold', 
+                  textTransform: 'uppercase',
+                  background: isOnline ? '#52c41a' : '#bfbfbf',
+                  padding: '4px 10px',
+                  borderRadius: '20px',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+                }}>
+                  {kiosk.status}
+                </span>
+              } 
+            />
           </div>
-        )}
-        <div className={`absolute top-3 left-3 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-          isOnline ? 'bg-green-500 text-white shadow-lg' : 'bg-gray-600 text-gray-200'
-        }`}>
-          {kiosk.status}
         </div>
+      }
+    >
+      <div style={{ marginBottom: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div style={{ flex: 1, overflow: 'hidden' }}>
+            <Text strong style={{ color: '#1890ff', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '1px' }}>
+              Device ID
+            </Text>
+            <Title level={5} style={{ margin: '0', fontStyle: 'italic', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {kiosk.id}
+            </Title>
+          </div>
+          <div style={{ background: '#e6f7ff', padding: '8px', borderRadius: '12px', color: '#1890ff' }}>
+            <DotChartOutlined style={{ fontSize: '18px' }} />
+          </div>
+        </div>
+
+        <Space style={{ marginTop: '8px', color: '#8c8c8c', fontSize: '12px' }}>
+          <ClockCircleOutlined size={12} />
+          <Text type="secondary">Cập nhật: {new Date(kiosk.lastSeen).toLocaleTimeString()}</Text>
+        </Space>
       </div>
 
-      {/* Thông tin & Điều khiển */}
-      <div className="p-5">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="font-bold text-white text-lg truncate pr-2">{kiosk.id}</h3>
-          <div className="bg-gray-800 p-2 rounded-lg text-blue-400"><Cpu size={16}/></div>
-        </div>
-
-        <div className="flex items-center gap-2 text-gray-500 text-xs mb-6">
-          <Clock size={12} />
-          <span>Cập nhật: {new Date(kiosk.lastSeen).toLocaleTimeString()}</span>
-        </div>
-
-        <div className="flex gap-2">
-          <button 
-            disabled={!isOnline}
-            onClick={() => onCommand(kiosk.id, 'take-screenshot')}
-            className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-30 disabled:hover:bg-blue-600 rounded-xl text-white text-sm font-semibold transition-all"
-          >
-            <Camera size={16}/> Chụp ảnh
-          </button>
-          <button 
+      <div style={{ display: 'flex', gap: '10px' }}>
+        <Button
+          type="primary"
+          icon={<CameraOutlined />}
+          disabled={!isOnline}
+          onClick={() => onCommand(kiosk.id, 'take-screenshot')}
+          style={{ 
+            flex: 1, 
+            borderRadius: '12px', 
+            height: '40px', 
+            fontWeight: '600',
+            boxShadow: '0 4px 6px rgba(24, 144, 255, 0.2)' 
+          }}
+        >
+          Chụp ảnh
+        </Button>
+        
+        <Tooltip title="Khởi động lại Kiosk">
+          <Button
+            danger
+            type="text"
+            icon={<PoweroffOutlined />}
             disabled={!isOnline}
             onClick={() => onCommand(kiosk.id, 'reboot')}
-            className="w-12 flex items-center justify-center bg-red-500/10 hover:bg-red-500/20 text-red-500 disabled:opacity-30 rounded-xl transition-all"
-          >
-            <Power size={18}/>
-          </button>
-        </div>
+            style={{ 
+              width: '40px', 
+              height: '40px', 
+              borderRadius: '12px', 
+              background: isOnline ? '#fff1f0' : '#f5f5f5',
+              border: isOnline ? '1px solid #ffccc7' : '1px solid #d9d9d9'
+            }}
+          />
+        </Tooltip>
       </div>
-    </div>
+    </Card>
   );
 };
 

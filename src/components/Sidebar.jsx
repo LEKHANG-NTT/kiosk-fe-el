@@ -1,17 +1,51 @@
-import { LayoutDashboard, Building2, Store, Users, LogOut, Monitor } from 'lucide-react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
+import React from 'react';
+import { Layout, Menu, Avatar, Button, Typography, Space, Divider } from 'antd';
+import { useNavigate, useLocation } from 'react-router-dom';
+import {
+  MonitorOutlined,
+  ApartmentOutlined,
+  ShopOutlined,
+  UserOutlined,
+  LogoutOutlined,
+  AppstoreAddOutlined,
+  RightOutlined
+} from '@ant-design/icons';
+
+const { Sider } = Layout;
+const { Text, Title } = Typography;
 
 const Sidebar = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const user = JSON.parse(localStorage.getItem('user') || '{}');
 
+  // Cấu hình Menu Items dựa trên quyền
   const menuItems = [
-    { icon: <Monitor size={20} />, label: 'Giám sát Kiosk', path: '/', roles: ['SUPERADMIN', 'ORG_ADMIN', 'BRAND_ADMIN'] },
-    { icon: <Building2 size={20} />, label: 'Organizations', path: '/orgs', roles: ['SUPERADMIN'] },
-    { icon: <Store size={20} />, label: 'Brands', path: '/brands', roles: ['SUPERADMIN', 'ORG_ADMIN'] },
-    { icon: <Users size={20} />, label: 'Tài khoản', path: '/users', roles: ['SUPERADMIN', 'ORG_ADMIN'] },
-  ];
+    {
+      key: '/',
+      icon: <MonitorOutlined style={{ fontSize: '18px' }} />,
+      label: 'Giám sát Kiosk',
+      roles: ['SUPERADMIN', 'ORG_ADMIN', 'BRAND_ADMIN'],
+    },
+    {
+      key: '/orgs',
+      icon: <ApartmentOutlined style={{ fontSize: '18px' }} />,
+      label: 'Organizations',
+      roles: ['SUPERADMIN'],
+    },
+    {
+      key: '/brands',
+      icon: <ShopOutlined style={{ fontSize: '18px' }} />,
+      label: 'Brands',
+      roles: ['SUPERADMIN', 'ORG_ADMIN'],
+    },
+    {
+      key: '/users',
+      icon: <UserOutlined style={{ fontSize: '18px' }} />,
+      label: 'Tài khoản',
+      roles: ['SUPERADMIN', 'ORG_ADMIN'],
+    },
+  ].filter(item => item.roles.includes(user.role));
 
   const handleLogout = () => {
     localStorage.clear();
@@ -19,39 +53,105 @@ const Sidebar = () => {
   };
 
   return (
-    <div className="w-64 bg-[#161926] border-r border-gray-800 flex flex-col h-screen sticky top-0">
-      <div className="p-6 flex items-center gap-3 border-b border-gray-800">
-        <div className="bg-blue-600 p-2 rounded-lg text-white"><LayoutDashboard size={20}/></div>
-        <span className="font-bold text-xl tracking-tight text-white">KIOSK MCP</span>
+    <Sider
+      width={260}
+      theme="light"
+      className="h-screen sticky top-0 border-r border-gray-100 shadow-sm"
+      style={{ display: 'flex', flexDirection: 'column' }}
+    >
+      {/* Logo Section */}
+      <div style={{ padding: '24px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ 
+          backgroundColor: '#1890ff', 
+          padding: '8px', 
+          borderRadius: '12px', 
+          display: 'flex', 
+          color: '#fff',
+          boxShadow: '0 4px 10px rgba(24, 144, 255, 0.3)'
+        }}>
+          <AppstoreAddOutlined style={{ fontSize: '20px' }} />
+        </div>
+        <Title level={4} style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.5px' }}>
+          KIOSK MCP
+        </Title>
       </div>
 
-      <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
-        {menuItems.map((item) => (
-          item.roles.includes(user.role) && (
-            <Link
-              key={item.path}
-              to={item.path}
-              className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
-                location.pathname === item.path 
-                ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20' 
-                : 'text-gray-400 hover:bg-gray-800 hover:text-white'
-              }`}
-            >
-              {item.icon} <span className="text-sm font-medium">{item.label}</span>
-            </Link>
-          )
-        ))}
-      </nav>
+      {/* User Info Brief */}
+      <div style={{ padding: '0 16px 16px 16px' }}>
+        <div style={{ 
+          backgroundColor: '#f8fafc', 
+          padding: '12px', 
+          borderRadius: '16px', 
+          display: 'flex', 
+          alignItems: 'center', 
+          gap: '10px',
+          border: '1px solid #f1f5f9'
+        }}>
+          <Avatar 
+            style={{ backgroundColor: '#ffffff', color: '#1890ff', fontWeight: 'bold' }}
+            icon={!user.email && <UserOutlined />}
+          >
+            {user.email?.charAt(0).toUpperCase()}
+          </Avatar>
+          <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <Text strong style={{ fontSize: '13px' }} ellipsis>{user.email}</Text>
+            <Text type="secondary" style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600 }}>
+              {user.role}
+            </Text>
+          </div>
+        </div>
+      </div>
 
-      <div className="p-4 border-t border-gray-800">
-        <button 
+      {/* Navigation Menu */}
+      <div style={{ flex: 1, overflowY: 'auto', padding: '0 8px' }}>
+        <Menu
+          mode="inline"
+          selectedKeys={[location.pathname]}
+          items={menuItems}
+          onClick={({ key }) => navigate(key)}
+          style={{ borderRight: 0 }}
+          className="custom-sidebar-menu"
+        />
+      </div>
+
+      {/* Logout Button */}
+      <div style={{ padding: '16px', borderTop: '1px solid #f1f5f9' }}>
+        <Button 
+          type="text" 
+          danger 
+          icon={<LogoutOutlined />} 
           onClick={handleLogout}
-          className="flex items-center gap-3 w-full px-4 py-3 text-red-400 hover:bg-red-500/10 rounded-xl transition-all"
+          block
+          style={{ 
+            height: '45px', 
+            borderRadius: '12px', 
+            display: 'flex', 
+            alignItems: 'center', 
+            fontWeight: 600 
+          }}
         >
-          <LogOut size={20} /> <span className="text-sm font-medium">Đăng xuất</span>
-        </button>
+          Đăng xuất
+        </Button>
       </div>
-    </div>
+
+      {/* CSS inline để ghi đè style AntD cho hiện đại hơn */}
+      <style dangerouslySetInnerHTML={{ __html: `
+        .custom-sidebar-menu .ant-menu-item {
+          height: 50px !important;
+          line-height: 50px !important;
+          border-radius: 12px !important;
+          margin-bottom: 4px !important;
+          font-weight: 500 !important;
+        }
+        .custom-sidebar-menu .ant-menu-item-selected {
+          background-color: #e6f7ff !important;
+          color: #1890ff !important;
+        }
+        .custom-sidebar-menu .ant-menu-item-selected::after {
+          border-right: none !important;
+        }
+      `}} />
+    </Sider>
   );
 };
 

@@ -1,0 +1,4 @@
+.input-search-monitor input::placeholder {
+  color: #595959 !important;
+  font-weight: 500;
+}

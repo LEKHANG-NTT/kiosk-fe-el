@@ -1,227 +1,256 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Row, Col, Card, Badge, Button, Empty, message, Tag, Modal, Input } from 'antd';
-import { CameraOutlined, PoweroffOutlined, ReloadOutlined, LogoutOutlined, SettingOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
+import { 
+  Row, Col, Card, Badge, Button, Empty, message, Tag, Modal, Input, 
+  Typography, Space, Divider, Tooltip 
+} from 'antd';
+import { 
+  CameraOutlined, PoweroffOutlined, ReloadOutlined, SettingOutlined, 
+  ExclamationCircleOutlined, MonitorOutlined, GlobalOutlined, 
+  BlockOutlined, LogoutOutlined, SearchOutlined, ThunderboltOutlined,
+  ReloadOutlined as RefreshIcon
+} from '@ant-design/icons';
 import api from '../api/axios';
 import useDashboardSocket from '../hooks/useDashboardSocket';
 import { connectDashboard, disconnectSocket } from '../api/socket';
+import "../style/monitor.css";
+
+const { Title, Text } = Typography;
 
 const KioskMonitor = () => {
-  const [kiosks, setKiosks] = useState([]);
+  const apiUrl = import.meta.env.VITE_API_URL;
+  const [kiosks, setKiosks] = useState([]); // Dùng cho ORG_ADMIN/BRAND_ADMIN
+  const [brands, setBrands] = useState([]); // Dùng cho SUPERADMIN
+  const [searchTerm, setSearchTerm] = useState('');
+  const [setUrlModal, setSetUrlModal] = useState({ visible: false, kioskId: null, url: '' });
+  
   const user = JSON.parse(localStorage.getItem('user') || '{}');
-
   const ns = user.brandNamespace || 'default';
   const token = localStorage.getItem('token');
-  const { socket, sendCommand: hookSendCommand } = useDashboardSocket({ baseUrl: 'http://localhost:3001', namespace: ns, token });
-  const [brands, setBrands] = useState([]);
+  
+  const { socket, sendCommand: hookSendCommand } = useDashboardSocket({ baseUrl: apiUrl, namespace: ns, token });
   const socketsRef = useRef({});
-
   const sendCommandRef = useRef(null);
+
   useEffect(() => { sendCommandRef.current = hookSendCommand; }, [hookSendCommand]);
 
-  const [setUrlModal, setSetUrlModal] = useState({ visible: false, kioskId: null, url: '' });
+  // --- 1. LOGIC TẢI DỮ LIỆU ---
+  const loadKiosks = async () => {
+    try {
+      const res = await api.get(`/kiosks/${ns}`);
+      setKiosks(res.data);
+    } catch (err) { message.error("Không thể tải danh sách Kiosk"); }
+  };
 
-  const openSetUrl = (kioskId, current = '') => setSetUrlModal({ visible: true, kioskId, url: current });
-  const closeSetUrl = () => setSetUrlModal({ visible: false, kioskId: null, url: '' });
-  const confirmSetUrl = async () => {
-    const { kioskId, url } = setUrlModal;
-    if (!url) return message.error('Vui lòng nhập URL');
+  const loadAllBrands = async () => {
+    try {
+      const res = await api.get('/brands');
+      setBrands(res.data);
+    } catch (err) { message.error("Không thể tải danh sách Brand"); }
+  };
+
+  // --- 2. XỬ LÝ SOCKET ---
+  useEffect(() => {
+    let mounted = true;
+    if (user.role === 'SUPERADMIN') {
+      (async () => {
+        await loadAllBrands();
+        const bRes = await api.get('/brands');
+        const list = bRes.data || [];
+        list.forEach(brand => {
+          const s = connectDashboard({ baseUrl: apiUrl, namespace: brand.socketNamespace, token });
+          socketsRef.current[brand.socketNamespace] = s;
+
+          s.on('refresh-ui', async () => {
+            if (!mounted) return;
+            const r = await api.get(`/kiosks/${brand.socketNamespace}`);
+            setBrands(prev => prev.map(b => b.id === brand.id ? { ...b, kiosks: r.data } : b));
+          });
+
+          s.on('kiosk-screenshot-report-ui', (data) => {
+            if (!mounted) return;
+            setBrands(prev => prev.map(b => ({
+              ...b,
+              kiosks: (b.kiosks || []).map(k => k.id === data.kioskId ? { ...k, lastScreenshot: data.image } : k)
+            })));
+          });
+
+          s.on('kiosk-status', (data) => {
+            if (!mounted) return;
+            setBrands(prev => prev.map(b => ({
+              ...b,
+              kiosks: (b.kiosks || []).map(k => k.id === data.kioskId ? { ...k, status: data.status } : k)
+            })));
+          });
+        });
+      })();
+    } else {
+      loadKiosks();
+      if (socket) {
+        socket.on('refresh-ui', loadKiosks);
+        socket.on('kiosk-screenshot-report-ui', (data) => {
+          setKiosks(prev => prev.map(k => k.id === data.kioskId ? { ...k, lastScreenshot: data.image } : k));
+        });
+        socket.on('kiosk-status', (data) => {
+          setKiosks(prev => prev.map(k => k.id === data.kioskId ? { ...k, status: data.status } : k));
+        });
+      }
+    }
+    return () => { 
+      mounted = false; 
+      Object.values(socketsRef.current).forEach(s => disconnectSocket(s));
+    };
+  }, [socket]);
+
+  // --- 3. GỬI LỆNH ---
+  const handleCommand = async (kioskId, cmd, label) => {
     const fn = sendCommandRef.current;
     if (!fn) return message.error('Socket chưa kết nối');
-    const ack = await fn(kioskId, 'set-url', { url });
-    if (ack?.ok) {
-      message.success('Đã cập nhật URL');
-      closeSetUrl();
-    } else message.error(`Không thực hiện được: ${ack?.reason || 'unknown'}`);
+    
+    const ack = await fn(kioskId, cmd, {});
+    if (ack?.ok) message.success(`Lệnh [${label}] đã gửi tới ${kioskId}`);
+    else message.error(`Lỗi: ${ack?.reason || 'Không rõ nguyên nhân'}`);
   };
 
   const confirmAction = (kioskId, cmd, label) => {
     Modal.confirm({
       title: `Xác nhận ${label}`,
-      icon: <ExclamationCircleOutlined />, 
-      content: `Bạn có chắc muốn ${label} cho kiosk ${kioskId}?`,
+      icon: <ExclamationCircleOutlined />,
+      content: `Bạn có chắc chắn muốn thực hiện [${label}] cho máy ${kioskId}?`,
+      okText: 'Đồng ý',
+      okType: 'danger',
+      onOk: () => handleCommand(kioskId, cmd, label)
+    });
+  };
+
+  const sendBulkCommand = (brandKiosks, cmd, label) => {
+    const onlineKiosks = (brandKiosks || []).filter(k => k.status === 'online');
+    if (onlineKiosks.length === 0) return message.warning("Không có máy nào đang online");
+
+    Modal.confirm({
+      title: `Lệnh hàng loạt: ${label}`,
+      icon: <ThunderboltOutlined style={{ color: '#faad14' }} />,
+      content: `Gửi lệnh tới TẤT CẢ ${onlineKiosks.length} máy đang online của Brand này?`,
       onOk: async () => {
         const fn = sendCommandRef.current;
-        if (!fn) return message.error('Socket chưa kết nối');
-        const ack = await fn(kioskId, cmd, {});
-        if (ack?.ok) message.success(`${label} đã gửi`);
-        else message.error(`${label} thất bại: ${ack?.reason || 'unknown'}`);
+        const promises = onlineKiosks.map(k => fn(k.id, cmd, {}));
+        await Promise.all(promises);
+        message.success(`Đã phát lệnh tới ${onlineKiosks.length} máy`);
       }
     });
   };
 
-  const loadKiosks = async () => {
-    const res = await api.get(`/kiosks/${ns}`);
-    setKiosks(res.data);
-  };
+  // --- 4. GIAO DIỆN CARD ---
+  const renderKioskCard = (k) => (
+    <Card
+      hoverable
+      style={{ borderRadius: '16px', overflow: 'hidden', border: '1px solid #f0f0f0' }}
+      cover={
+        <div style={{ background: '#000', height: 140, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+          {k.lastScreenshot ? (
+            <img src={k.lastScreenshot} style={{ width: '100%', height: '100%', objectFit: 'contain' }} alt="kiosk" />
+          ) : (
+            <CameraOutlined style={{ fontSize: 40, color: '#333' }} />
+          )}
+          <Tag color={k.status === 'online' ? 'green' : 'default'} style={{ position: 'absolute', top: 10, left: 10, borderRadius: '8px' }}>
+            {k.status?.toUpperCase()}
+          </Tag>
+        </div>
+      }
+      actions={[
+        <Tooltip title="Chụp ảnh"><CameraOutlined key="snap" onClick={() => handleCommand(k.id, 'take-screenshot', 'Chụp ảnh')} /></Tooltip>,
+        <Tooltip title="Thoát ứng dụng"><LogoutOutlined key="exit" onClick={() => confirmAction(k.id, 'exit-app', 'thoát ứng dụng')} /></Tooltip>,
+        <Tooltip title="Reset máy"><ReloadOutlined key="reset" onClick={() => confirmAction(k.id, 'reset', 'reset máy')} /></Tooltip>,        
+        <Tooltip title="Khởi động lại"><ReloadOutlined key="reboot" style={{ color: '#ff4d4f' }} onClick={() => confirmAction(k.id, 'reboot', 'Khởi động lại')} /></Tooltip>,
+        <Tooltip title="Tắt máy"><PoweroffOutlined key="shutdown" style={{ color: '#ff4d4f' }} onClick={() => confirmAction(k.id, 'shutdown', 'tắt máy')} /></Tooltip>
+      ]}
+    >
+      <Card.Meta 
+        title={<Text strong>{k.id}</Text>} 
+        description={<Text type="secondary" style={{ fontSize: '12px' }}><GlobalOutlined /> {k.ip || '0.0.0.0'}</Text>} 
+      />
+    </Card>
+  );
 
-  const loadAllBrands = async () => {
-    const res = await api.get('/brands');
-    setBrands(res.data);
-  };
+  // --- 5. LỌC DỮ LIỆU ---
+  const filteredBrands = brands.map(b => ({
+    ...b,
+    kiosks: (b.kiosks || []).filter(k => 
+      k.id.toLowerCase().includes(searchTerm.toLowerCase()) || 
+      b.name.toLowerCase().includes(searchTerm.toLowerCase())
+    )
+  })).filter(b => b.kiosks.length > 0 || b.name.toLowerCase().includes(searchTerm.toLowerCase()));
 
-  useEffect(() => {
-    let mounted = true;
-
-    // SUPERADMIN: load all brands and listen on each namespace
-    if (user.role === 'SUPERADMIN') {
-      (async () => {
-        await loadAllBrands();
-        // connect to each brand namespace for realtime updates
-        const bRes = await api.get('/brands');
-        const list = bRes.data || [];
-        list.forEach(brand => {
-          try {
-            const s = connectDashboard({ baseUrl: 'http://localhost:3001', namespace: brand.socketNamespace, token });
-            socketsRef.current[brand.socketNamespace] = s;
-            s.on('refresh-ui', async () => {
-              // reload kiosks for that brand
-              if (!mounted) return;
-              const r = await api.get(`/kiosks/${brand.socketNamespace}`);
-              setBrands(prev => prev.map(b => b.id === brand.id ? { ...b, kiosks: r.data } : b));
-            });
-            s.on('kiosk-screenshot-report-ui', (data) => {
-              if (!mounted) return;
-              setBrands(prev => prev.map(b => ({ ...b, kiosks: b.kiosks.map(k => k.id === data.kioskId ? { ...k, lastScreenshot: data.image } : k) })));
-            });
-            s.on('kiosk-status', (data) => {
-              if (!mounted) return;
-              setBrands(prev => prev.map(b => ({ ...b, kiosks: b.kiosks.map(k => k.id === data.kioskId ? { ...k, status: data.status } : k) })));
-            });
-            s.on('mcp-command-response-ui', (data) => {
-              if (!mounted) return;
-              message.info(`Kiosk ${data.kioskId} response: ${JSON.stringify(data.result || data)}`);
-            });
-          } catch (err) {
-            console.warn('connectDashboard failed', err.message);
-          }
-        });
-      })();
-      return () => {
-        mounted = false;
-        // disconnect all sockets
-        Object.values(socketsRef.current).forEach(s => disconnectSocket(s));
-      };
-    }
-
-    // non-superadmin: single namespace
-    loadKiosks();
-
-    if (!socket) return;
-
-    socket.on('refresh-ui', loadKiosks);
-
-    socket.on('kiosk-screenshot-report-ui', (data) => {
-      if (!mounted) return;
-      setKiosks(prev => prev.map(k => k.id === data.kioskId ? { ...k, lastScreenshot: data.image } : k));
-    });
-
-    socket.on('kiosk-status', (data) => {
-      if (!mounted) return;
-      setKiosks(prev => prev.map(k => k.id === data.kioskId ? { ...k, status: data.status } : k));
-    });
-
-    socket.on('mcp-command-response-ui', (data) => {
-      if (!mounted) return;
-      message.info(`Kiosk ${data.kioskId} response: ${JSON.stringify(data.result || data)}`);
-    });
-
-    return () => { mounted = false; };
-  }, [socket]);
-
-  const sendCommand = async (target, cmd) => {
-    const fn = sendCommandRef.current;
-    if (!fn) return message.error('Socket chưa kết nối');
-    const ack = await fn(target, cmd);
-    if (ack?.ok) message.success(`Lệnh ${cmd} đã gửi`);
-    else message.error(`Không gửi được: ${ack?.reason || 'unknown'}`);
-  };
+  const filteredKiosks = kiosks.filter(k => k.id.toLowerCase().includes(searchTerm.toLowerCase()));
 
   return (
-    <div>
-      <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between' }}>
-        <h2>Màn hình giám sát ({user.brandName || 'Tất cả'})</h2>
-        <Button icon={<ReloadOutlined />} onClick={loadKiosks}>Làm mới</Button>
-      </div>
+    <div style={{ padding: '24px', background: '#fff', minHeight: '100vh' }}>
+      {/* Search Header */}
+      <Row gutter={[16, 16]} align="middle" justify="space-between" style={{ marginBottom: 24 }}>
+        <Col>
+          <Space size="middle">
+            <div style={{ background: '#1890ff', padding: '10px', borderRadius: '12px', color: '#000', display: 'flex' }}>
+              <MonitorOutlined style={{ fontSize: '24px' }} />
+            </div>
+            <div>
+              <Title level={3} style={{ margin: 0 , color: '#000'}}>Giám sát Kiosk</Title>
+              <Text style={{ color: '#000'}} type="secondary">Quản lý trạng thái và điều khiển từ xa</Text>
+            </div>
+          </Space>
+        </Col>
+        <Col xs={24} md={8}>
+          <Input 
+            prefix={<SearchOutlined />} 
+            placeholder="Tìm theo ID máy hoặc tên Brand..." 
+            size="large"
+            className='input-search-monitor'
+            allowClear
+            onChange={e => setSearchTerm(e.target.value)}
+            style={{ borderRadius: '12px',background: '#f5f5f5',color: '#000' }}
+          />
+        </Col>
+      </Row>
 
+      <Divider />
+
+      {/* Main Content */}
       {user.role === 'SUPERADMIN' ? (
-        // Group brands by organization
-        brands.length === 0 ? <Empty /> : (
-          brands.reduce((acc, b) => {
-            const orgName = b.organization?.name || 'Unknown Org';
-            if (!acc[orgName]) acc[orgName] = [];
-            acc[orgName].push(b);
-            return acc;
-          }, {}) && Object.entries(brands.reduce((acc, b) => {
-            const orgName = b.organization?.name || 'Unknown Org';
-            if (!acc[orgName]) acc[orgName] = [];
-            acc[orgName].push(b);
-            return acc;
-          }, {})).map(([orgName, bList]) => (
-            <div key={orgName} style={{ marginBottom: 20 }}>
-              <h3>{orgName}</h3>
-              {bList.map(brand => (
-                <div key={brand.id} style={{ marginBottom: 12 }}>
-                  <h4 style={{ margin: '6px 0' }}>{brand.name}</h4>
-                  <Row gutter={[16, 16]}>
-                    {(brand.kiosks || []).map(k => (
-                      <Col xs={24} sm={12} md={8} lg={6} key={k.id}>
-                        <Card
-                          hoverable
-                          cover={
-                            <div style={{ background: '#000', height: 140, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                              {k.lastScreenshot ? <img src={k.lastScreenshot} style={{ maxWidth: '100%', maxHeight: '100%' }} /> : <CameraOutlined style={{ fontSize: 40, opacity: 0.2 }} />}
-                            </div>
-                          }
-                          actions={[
-                          <CameraOutlined key="snap" onClick={() => sendCommand(k.id, 'take-screenshot')} />,
-                          <PoweroffOutlined key="reboot" style={{ color: 'red' }} onClick={() => sendCommand(k.id, 'reboot')} />,
-                          <LogoutOutlined key="exit" onClick={() => confirmAction(k.id, 'exit-app', 'thoát ứng dụng')} />,
-                          <ReloadOutlined key="reset" onClick={() => confirmAction(k.id, 'reset', 'reset máy')} />,
-                          <SettingOutlined key="seturl" onClick={() => openSetUrl(k.id, k.url || '')} />,
-                          <PoweroffOutlined key="shutdown" style={{ color: '#a8071a' }} onClick={() => confirmAction(k.id, 'shutdown', 'tắt máy')} />
-                        ]}
-                        >
-                          <Card.Meta
-                            title={<span><Badge status={k.status === 'online' ? 'processing' : 'default'} color={k.status === 'online' ? '#52c41a' : '#d9d9d9'} /> {k.id}</span>}
-                            description={<Tag color={k.status === 'online' ? 'green' : 'red'}>{k.status.toUpperCase()}</Tag>}
-                          />
-                        </Card>
-                      </Col>
-                    ))}
-                  </Row>
-                </div>
-              ))}
+        filteredBrands.length === 0 ? <Empty /> : (
+          filteredBrands.map(brand => (
+            <div key={brand.id} style={{ marginBottom: 40, padding: '20px', background: '#fcfcfc', borderRadius: '20px', border: '1px solid #f0f0f0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: '15px' }}>
+                <Space>
+                  <BlockOutlined style={{ color: '#1890ff', fontSize: '20px' }} />
+                  <Title level={4} style={{ margin: 0,color:"#000" }}>{brand.name}</Title>
+                  <Tag color="cyan">{brand.organization?.name}</Tag>
+                </Space>
+                
+                <Space style={{ background: '#fff', padding: '6px 12px', borderRadius: '12px', border: '1px solid #eee' }}>
+                  <Text strong style={{ fontSize: '11px', color: '#bfbfbf' }}>BRAND COMMANDS:</Text>
+                  <Button size="small" type="primary" ghost icon={<CameraOutlined />} onClick={() => sendBulkCommand(brand.kiosks, 'take-screenshot', 'Chụp ảnh')}>Chụp ảnh</Button>
+                  <Button size="small" type="primary" ghost icon={<ReloadOutlined />} onClick={() => sendBulkCommand(brand.kiosks, 'reset', 'Reset')}>ResetAPP</Button>
+                  <Button size="small" danger ghost icon={<PoweroffOutlined />} onClick={() => sendBulkCommand(brand.kiosks, 'shutdown', 'Tắt máy')}>Tắt máy</Button>
+                  <Button size="small" danger ghost icon={<ReloadOutlined />} onClick={() => sendBulkCommand(brand.kiosks, 'reboot', 'Khởi động lại')}>Khởi động lại</Button>
+                </Space>
+              </div>
+
+              <Row gutter={[16, 16]}>
+                {brand.kiosks.map(k => (
+                  <Col xs={24} sm={12} md={8} lg={6} xl={4} key={k.id}>{renderKioskCard(k)}</Col>
+                ))}
+              </Row>
             </div>
           ))
         )
       ) : (
-        kiosks.length === 0 ? <Empty /> : (
-          <Row gutter={[16, 16]}>
-            {kiosks.map(k => (
-              <Col xs={24} sm={12} md={8} lg={6} key={k.id}>
-                <Card
-                  hoverable
-                  cover={
-                    <div style={{ background: '#000', height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      {k.lastScreenshot ? <img src={k.lastScreenshot} style={{ maxWidth: '100%', maxHeight: '100%' }} /> : <CameraOutlined style={{ fontSize: 40, opacity: 0.2 }} />}
-                    </div>
-                  }
-                  actions={[
-                    <CameraOutlined key="snap" onClick={() => sendCommand(k.id, 'take-screenshot')} />,
-                    <PoweroffOutlined key="reboot" style={{ color: 'red' }} onClick={() => sendCommand(k.id, 'reboot')} />
-                  ]}
-                >
-                  <Card.Meta 
-                    title={<span><Badge status={k.status === 'online' ? 'processing' : 'default'} color={k.status === 'online' ? '#52c41a' : '#d9d9d9'} /> {k.id}</span>}
-                    description={<Tag color={k.status === 'online' ? 'green' : 'red'}>{k.status.toUpperCase()}</Tag>}
-                  />
-                </Card>
-              </Col>
-            ))}
-          </Row>
-        )
+        <Row gutter={[16, 16]}>
+          {filteredKiosks.map(k => (
+            <Col xs={24} sm={12} md={8} lg={6} xl={4} key={k.id}>{renderKioskCard(k)}</Col>
+          ))}
+          {filteredKiosks.length === 0 && <Col span={24}><Empty /></Col>}
+        </Row>
       )}
     </div>
   );
 };
+
 export default KioskMonitor;
